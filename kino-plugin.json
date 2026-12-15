@@ -1,0 +1,39 @@
+{
+  "id": "kino-monitor",
+  "name": "Kino Monitor",
+  "version": "1.0.1",
+  "icon": "icon.png",
+  "apiVersion": 14,
+  "enhancements": {
+    "19": {
+      "capabilities": [
+        "screen"
+      ]
+    }
+  },
+  "entry": "plugin.js",
+  "description": "Monitor de confiabilidad y popularidad de plugins de Kino en tiempo real",
+  "author": "JuanDEVYT",
+  "homepage": "https://github.com/JuanDEVYT/kino-plugin-monitor",
+  "hosts": [
+    "raw.githubusercontent.com",
+    "cdn.jsdelivr.net"
+  ],
+  "capabilities": [
+    "screen"
+  ],
+  "screen": {
+    "label": "Kino Monitor",
+    "labelEn": "Kino Monitor",
+    "icon": "bolt",
+    "menuOpens": "screen",
+    "opensFrom": [
+      "menu",
+      "settings"
+    ],
+    "settingsButton": {
+      "label": "Abrir Monitor",
+      "labelEn": "Open Monitor"
+    }
+  }
+}
