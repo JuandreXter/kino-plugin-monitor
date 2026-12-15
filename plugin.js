@@ -775,7 +775,7 @@ function renderBlockedScreen(state, blocklist, isEn) {
         gap: 8,
         crossAxisAlignment: "center",
         children: [
-          { type: "Icon", name: "visibility_off", color: "warning" },
+          { type: "Icon", name: "visibility", color: "warning" },
           {
             type: "Text",
             text: o.repo || "—",
@@ -841,7 +841,7 @@ function renderBlockedScreen(state, blocklist, isEn) {
                       gap: 8,
                       crossAxisAlignment: "center",
                       children: [
-                        { type: "Icon", name: "block", color: "error" },
+                        { type: "Icon", name: "warning", color: "error" },
                         {
                           type: "Text",
                           text: isEn
@@ -1118,7 +1118,7 @@ function renderListScreen(state, allPlugins, data, isEn) {
       actions: [
         {
           type: "IconButton",
-          icon: "block",
+          icon: "warning",
           labelText: "Plugins baneados",
           labelTextEn: "Banned plugins",
           onPressed: "toggleView",
