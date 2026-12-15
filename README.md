@@ -2,11 +2,12 @@
 
 Plugin con pantalla interactiva (`screen`) para **Kino** (Android TV y Móvil) que monitoriza en tiempo real la popularidad, confiabilidad, calificaciones y métricas de rendimiento de todo el ecosistema de plugins de Kino.
 
-Consume directamente los datos oficiales de `reliability.json` de Kino.
+Consume directamente los datos oficiales de `reliability.json` y `community-blocklist.json` de Kino.
 
 ## Características
 
 - **Catálogo completo de plugins**: Métricas detalladas de más de 200 plugins de Kino.
+- **Plugins baneados**: Pantalla dedicada que lista los repos bloqueados por la comunidad (`community-blocklist.json`), con motivo (reglas, roto, pedido del autor), fecha y referencia opcional, además de los overrides de contenido (ej. adulto). Búsqueda por repo y filtro por motivo. Se accede con el botón de la barra superior.
 - **Métricas completas por plugin**:
   - Posición de popularidad (Rank)
   - Puntuación de confiabilidad (Score / 100)

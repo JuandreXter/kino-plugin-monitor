@@ -1,9 +1,13 @@
 const DATA_URL = "https://raw.githubusercontent.com/kinotvapp/kino-plugins/main/reliability.json";
 const FALLBACK_URL = "https://cdn.jsdelivr.net/gh/kinotvapp/kino-plugins@main/reliability.json";
 const STORAGE_KEY = "kino_reliability_data";
+const BLOCKLIST_URL = "https://raw.githubusercontent.com/kinotvapp/kino-plugins/main/community-blocklist.json";
+const BLOCKLIST_FALLBACK_URL = "https://cdn.jsdelivr.net/gh/kinotvapp/kino-plugins@main/community-blocklist.json";
+const BLOCKLIST_STORAGE_KEY = "kino_blocklist_data";
 const ITEMS_PER_PAGE = 15;
 
 let memoryCache = null;
+let blocklistMemoryCache = null;
 
 function fmtNumber(n) {
   if (n == null || isNaN(n)) return "0";
@@ -30,6 +34,20 @@ function gradeColorRole(grade) {
   if (grade === "A") return "primary";
   if (grade === "B" || grade === "C") return "warning";
   if (grade === "D") return "error";
+  return "muted";
+}
+
+function reasonLabel(reason, isEn) {
+  if (reason === "rules") return isEn ? "Rule violation" : "Incumple reglas";
+  if (reason === "broken") return isEn ? "Broken" : "Roto";
+  if (reason === "author_request") return isEn ? "Author request" : "Pedido del autor";
+  return isEn ? "Blocked" : "Bloqueado";
+}
+
+function reasonColorRole(reason) {
+  if (reason === "rules") return "error";
+  if (reason === "broken") return "warning";
+  if (reason === "author_request") return "muted";
   return "muted";
 }
 
@@ -77,6 +95,67 @@ async function saveStoredData(data) {
   } catch (_) {}
 }
 
+async function fetchBlocklistData() {
+  const sources = [BLOCKLIST_URL, BLOCKLIST_FALLBACK_URL];
+  for (const url of sources) {
+    try {
+      const res = await kino.fetch(url);
+      if (res && res.ok) {
+        const json = res.json();
+        if (json && Array.isArray(json.entries)) {
+          return json;
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+async function getStoredBlocklist() {
+  if (blocklistMemoryCache && Array.isArray(blocklistMemoryCache.entries)) {
+    return blocklistMemoryCache;
+  }
+  try {
+    if (typeof kino !== "undefined" && kino.storage) {
+      const stored = await kino.storage.get(BLOCKLIST_STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed && Array.isArray(parsed.entries)) {
+          blocklistMemoryCache = parsed;
+          return parsed;
+        }
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function saveStoredBlocklist(data) {
+  blocklistMemoryCache = data;
+  try {
+    if (typeof kino !== "undefined" && kino.storage) {
+      await kino.storage.set(BLOCKLIST_STORAGE_KEY, JSON.stringify(data));
+    }
+  } catch (_) {}
+}
+
+function filterAndSortBlocklist(entries, { query, reason }) {
+  let list = Array.isArray(entries) ? [...entries] : [];
+
+  if (reason) {
+    list = list.filter((e) => (e.reason || "") === reason);
+  }
+
+  if (query) {
+    const q = query.trim().toLowerCase();
+    list = list.filter((e) => (e.repo || "").toLowerCase().includes(q));
+  }
+
+  list.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+
+  return list;
+}
+
 function filterAndSortPlugins(plugins, { query, grade, sort }) {
   let list = Array.isArray(plugins) ? [...plugins] : [];
 
@@ -109,6 +188,18 @@ function filterAndSortPlugins(plugins, { query, grade, sort }) {
 export async function screen({ state, lang }) {
   const isEn = lang === "en";
   const data = await getStoredData();
+  const blocklist = await getStoredBlocklist();
+
+  // VISTA DE PLUGINS BANEADOS/BLOQUEADOS
+  if (state.view === "blocked") {
+    if (!blocklist && state.loading !== false) {
+      return renderBlockedLoading(isEn);
+    }
+    if (!blocklist && state.error) {
+      return renderBlockedError(state.error, isEn);
+    }
+    return renderBlockedScreen(state, blocklist || { entries: [], overrides: [], updated: null }, isEn);
+  }
 
   // Estado de carga inicial si no hay datos almacenados ni en caché
   if (!data && state.loading !== false) {
@@ -516,6 +607,363 @@ function renderDetailScreen(p, data, isEn) {
   };
 }
 
+function renderBlockedLoading(isEn) {
+  return {
+    type: "Scaffold",
+    appBar: {
+      type: "AppBar",
+      dense: true,
+      mergeWithKinoBar: true,
+      title: "Plugins Baneados",
+      titleEn: "Banned Plugins",
+      leading: {
+        type: "IconButton",
+        icon: "arrow_back",
+        labelText: "Volver",
+        labelTextEn: "Back",
+        onPressed: "toggleView",
+      },
+    },
+    body: {
+      type: "Column",
+      padding: 32,
+      gap: 16,
+      crossAxisAlignment: "center",
+      children: [
+        {
+          type: "CircularProgressIndicator",
+          text: isEn ? "Loading blocklist..." : "Cargando lista de baneados...",
+          textEn: "Loading blocklist...",
+        },
+      ],
+    },
+  };
+}
+
+function renderBlockedError(error, isEn) {
+  return {
+    type: "Scaffold",
+    appBar: {
+      type: "AppBar",
+      dense: true,
+      mergeWithKinoBar: true,
+      title: "Plugins Baneados",
+      titleEn: "Banned Plugins",
+      leading: {
+        type: "IconButton",
+        icon: "arrow_back",
+        labelText: "Volver",
+        labelTextEn: "Back",
+        onPressed: "toggleView",
+      },
+      actions: [
+        {
+          type: "IconButton",
+          icon: "refresh",
+          labelText: "Reintentar",
+          labelTextEn: "Retry",
+          onPressed: "refresh",
+        },
+      ],
+    },
+    body: {
+      type: "Column",
+      padding: 24,
+      gap: 16,
+      crossAxisAlignment: "center",
+      children: [
+        { type: "Icon", name: "error", color: "error" },
+        { type: "Text", text: error, style: "h4", color: "error" },
+        {
+          type: "ElevatedButton",
+          icon: "refresh",
+          labelText: isEn ? "Retry" : "Reintentar",
+          labelTextEn: "Retry",
+          onPressed: "refresh",
+        },
+      ],
+    },
+  };
+}
+
+function renderBlockedScreen(state, blocklist, isEn) {
+  const currentQuery = state.blockedQuery || "";
+  const currentReason = state.blockedReason || "";
+  const entries = Array.isArray(blocklist.entries) ? blocklist.entries : [];
+  const overrides = Array.isArray(blocklist.overrides) ? blocklist.overrides : [];
+
+  const filtered = filterAndSortBlocklist(entries, {
+    query: currentQuery,
+    reason: currentReason,
+  });
+
+  const reasonButtons = [
+    { label: isEn ? "All" : "Todos", labelEs: "Todos", reason: "" },
+    { label: isEn ? "Rules" : "Reglas", labelEs: "Reglas", reason: "rules" },
+    { label: isEn ? "Broken" : "Rotos", labelEs: "Rotos", reason: "broken" },
+    { label: isEn ? "Author req." : "Pedido autor", labelEs: "Pedido autor", reason: "author_request" },
+  ].map((btn) => ({
+    type: currentReason === btn.reason ? "ElevatedButton" : "TextButton",
+    labelText: btn.labelEs,
+    labelTextEn: btn.label,
+    onPressed: "setBlockedReason",
+    arg: btn.reason,
+  }));
+
+  const entryCards = filtered.map((e, idx) => ({
+    type: "Card",
+    key: "ban-" + idx + "-" + (e.repo || ""),
+    variant: "outlined",
+    children: [
+      {
+        type: "Column",
+        padding: 12,
+        gap: 6,
+        crossAxisAlignment: "stretch",
+        children: [
+          {
+            type: "Row",
+            gap: 8,
+            crossAxisAlignment: "center",
+            children: [
+              {
+                type: "Text",
+                text: e.repo || "—",
+                style: "h4",
+                bold: true,
+                maxLines: 1,
+              },
+              {
+                type: "Badge",
+                text: reasonLabel(e.reason, false).toUpperCase(),
+                color: reasonColorRole(e.reason),
+              },
+            ],
+          },
+          {
+            type: "Text",
+            text: isEn
+              ? `Reason: ${reasonLabel(e.reason, true)} · ${e.date || "—"}`
+              : `Motivo: ${reasonLabel(e.reason, false)} · ${e.date || "—"}`,
+            style: "caption",
+            color: "muted",
+          },
+          ...(e.ref
+            ? [
+                {
+                  type: "Text",
+                  text: isEn ? `Reference: ${e.ref}` : `Referencia: ${e.ref}`,
+                  style: "caption",
+                  color: "muted",
+                  maxLines: 1,
+                },
+              ]
+            : []),
+        ],
+      },
+    ],
+  }));
+
+  const overrideCards = overrides.map((o, idx) => ({
+    type: "Card",
+    key: "ovr-" + idx + "-" + (o.repo || ""),
+    variant: "filled",
+    children: [
+      {
+        type: "Row",
+        padding: 12,
+        gap: 8,
+        crossAxisAlignment: "center",
+        children: [
+          { type: "Icon", name: "visibility_off", color: "warning" },
+          {
+            type: "Text",
+            text: o.repo || "—",
+            style: "p",
+            bold: true,
+            maxLines: 1,
+          },
+          {
+            type: "Badge",
+            text: o.adult ? (isEn ? "ADULT" : "ADULTO") : (isEn ? "FLAGGED" : "MARCADO"),
+            color: "warning",
+          },
+        ],
+      },
+    ],
+  }));
+
+  return {
+    type: "Scaffold",
+    appBar: {
+      type: "AppBar",
+      dense: true,
+      mergeWithKinoBar: true,
+      title: "Plugins Baneados",
+      titleEn: "Banned Plugins",
+      leading: {
+        type: "IconButton",
+        icon: "arrow_back",
+        labelText: "Volver",
+        labelTextEn: "Back",
+        onPressed: "toggleView",
+      },
+      actions: [
+        {
+          type: "IconButton",
+          icon: "refresh",
+          labelText: "Actualizar",
+          labelTextEn: "Refresh",
+          onPressed: "refresh",
+        },
+      ],
+    },
+    body: {
+      type: "SingleChildScrollView",
+      children: [
+        {
+          type: "Column",
+          padding: 16,
+          gap: 12,
+          crossAxisAlignment: "stretch",
+          children: [
+            {
+              type: "Card",
+              variant: "filled",
+              children: [
+                {
+                  type: "Column",
+                  padding: 12,
+                  gap: 4,
+                  children: [
+                    {
+                      type: "Row",
+                      gap: 8,
+                      crossAxisAlignment: "center",
+                      children: [
+                        { type: "Icon", name: "block", color: "error" },
+                        {
+                          type: "Text",
+                          text: isEn
+                            ? `${entries.length} blocked repos · ${overrides.length} content overrides`
+                            : `${entries.length} repos bloqueados · ${overrides.length} overrides de contenido`,
+                          style: "label",
+                          bold: true,
+                        },
+                      ],
+                    },
+                    {
+                      type: "Text",
+                      text: isEn
+                        ? `Matching: ${filtered.length} entries${blocklist.updated ? " · Updated " + blocklist.updated : ""}`
+                        : `Filtrados: ${filtered.length} entradas${blocklist.updated ? " · Actualizado " + blocklist.updated : ""}`,
+                      style: "caption",
+                      color: "muted",
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "TextField",
+              key: "blockedSearchInput",
+              kind: "search",
+              value: currentQuery,
+              labelText: isEn ? "Search repo..." : "Buscar repositorio...",
+              labelTextEn: "Search repo...",
+              onSubmitted: "onBlockedSearch",
+              trailingIcon: "search",
+              trailingLabel: "Buscar",
+              trailingLabelEn: "Search",
+              onTrailingTap: "onBlockedSearch",
+            },
+            ...(currentQuery
+              ? [
+                  {
+                    type: "Row",
+                    gap: 8,
+                    crossAxisAlignment: "center",
+                    children: [
+                      {
+                        type: "Text",
+                        text: `Filtro activo: "${currentQuery}"`,
+                        style: "caption",
+                        color: "primary",
+                      },
+                      {
+                        type: "TextButton",
+                        labelText: "Limpiar búsqueda",
+                        labelTextEn: "Clear search",
+                        onPressed: "clearBlockedSearch",
+                      },
+                    ],
+                  },
+                ]
+              : []),
+            {
+              type: "Column",
+              gap: 4,
+              children: [
+                {
+                  type: "Text",
+                  text: isEn ? "Filter by reason:" : "Filtrar por motivo:",
+                  style: "caption",
+                  color: "muted",
+                },
+                {
+                  type: "Row",
+                  gap: 8,
+                  children: reasonButtons,
+                },
+              ],
+            },
+            { type: "Divider" },
+            ...(entryCards.length > 0
+              ? entryCards
+              : [
+                  {
+                    type: "Column",
+                    padding: 32,
+                    gap: 8,
+                    crossAxisAlignment: "center",
+                    children: [
+                      { type: "Icon", name: "info", color: "muted" },
+                      {
+                        type: "Text",
+                        text: isEn ? "No blocked plugins match the criteria." : "No hay plugins baneados con estos filtros.",
+                        style: "p",
+                        color: "muted",
+                      },
+                    ],
+                  },
+                ]),
+            ...(overrideCards.length > 0
+              ? [
+                  { type: "Divider" },
+                  {
+                    type: "Text",
+                    text: isEn ? "Content overrides" : "Overrides de contenido",
+                    style: "h4",
+                    bold: true,
+                  },
+                  {
+                    type: "Text",
+                    text: isEn
+                      ? "Not blocked, but flagged for content (e.g. adult)."
+                      : "No bloqueados, pero marcados por contenido (ej. adulto).",
+                    style: "caption",
+                    color: "muted",
+                  },
+                  ...overrideCards,
+                ]
+              : []),
+          ],
+        },
+      ],
+    },
+  };
+}
+
 function renderListScreen(state, allPlugins, data, isEn) {
   const currentGrade = state.grade || "";
   const currentSort = state.sort || "rank";
@@ -668,6 +1116,13 @@ function renderListScreen(state, allPlugins, data, isEn) {
         onPressed: { close: true },
       },
       actions: [
+        {
+          type: "IconButton",
+          icon: "block",
+          labelText: "Plugins baneados",
+          labelTextEn: "Banned plugins",
+          onPressed: "toggleView",
+        },
         {
           type: "IconButton",
           icon: "refresh",
@@ -871,7 +1326,10 @@ export async function screenEvent({ name, arg, state, lang }) {
 
   // Evento reservado "open": Carga inicial de datos
   if (name === "open") {
-    const data = await fetchReliabilityData();
+    const [data, blocklist] = await Promise.all([fetchReliabilityData(), fetchBlocklistData()]);
+    if (blocklist) {
+      await saveStoredBlocklist(blocklist);
+    }
     if (!data) {
       return {
         state: {
@@ -892,13 +1350,29 @@ export async function screenEvent({ name, arg, state, lang }) {
         grade: "",
         sort: "rank",
         selectedId: null,
+        view: "reliability",
+        blockedQuery: "",
+        blockedReason: "",
         lastUpdated: Date.now(),
       },
     };
   }
 
-  // Evento "refresh": Recargar datos
+  // Evento "refresh": Recargar datos (de la vista activa)
   if (name === "refresh") {
+    if (state.view === "blocked") {
+      const blocklist = await fetchBlocklistData();
+      if (!blocklist) {
+        return {
+          toast: isEn ? "Failed to refresh blocklist" : "Error al actualizar la lista de baneados",
+        };
+      }
+      await saveStoredBlocklist(blocklist);
+      return {
+        state: { error: null, lastUpdated: Date.now() },
+        toast: isEn ? "Blocklist updated" : "Lista de baneados actualizada",
+      };
+    }
     const data = await fetchReliabilityData();
     if (!data) {
       return {
@@ -912,6 +1386,46 @@ export async function screenEvent({ name, arg, state, lang }) {
         lastUpdated: Date.now(),
       },
       toast: isEn ? "Metrics updated" : "Métricas actualizadas",
+    };
+  }
+
+  // Evento "toggleView": Cambiar entre confiabilidad y plugins baneados
+  if (name === "toggleView") {
+    const nextView = state.view === "blocked" ? "reliability" : "blocked";
+    const patch = { view: nextView, error: null };
+    const existingBlocklist = nextView === "blocked" ? await getStoredBlocklist() : null;
+    if (nextView === "blocked" && !existingBlocklist) {
+      const blocklist = await fetchBlocklistData();
+      if (blocklist) {
+        await saveStoredBlocklist(blocklist);
+      } else {
+        patch.error = isEn
+          ? "Could not fetch the blocklist. Please check your connection."
+          : "No se pudo obtener la lista de baneados. Comprueba tu conexión.";
+      }
+    }
+    return { state: patch };
+  }
+
+  // Evento "onBlockedSearch": Búsqueda por texto en baneados
+  if (name === "onBlockedSearch") {
+    const text = String((state.inputs && state.inputs.blockedSearchInput) || "").trim();
+    return {
+      state: { blockedQuery: text },
+    };
+  }
+
+  // Evento "clearBlockedSearch": Limpiar búsqueda de baneados
+  if (name === "clearBlockedSearch") {
+    return {
+      state: { blockedQuery: "" },
+    };
+  }
+
+  // Evento "setBlockedReason": Filtrar baneados por motivo
+  if (name === "setBlockedReason") {
+    return {
+      state: { blockedReason: arg || "" },
     };
   }
 
